@@ -6,7 +6,7 @@ limiter for Windows 10 and 11, in the spirit of
 them outright or per direction, and cap their upload and download rates, all
 from a web page served only to your own PC.
 
-The whole program is about 4,200 lines, comments and tests included (Rust plus
+The whole program is about 8,000 lines, comments and tests included (Rust plus
 one HTML page), and built to be read. Monitoring and blocking use **only mechanisms built into Windows**.
 Bandwidth limits use the open-source [WinDivert](https://reqrypt.org/windivert.html)
 driver when it's installed.
@@ -15,8 +15,9 @@ driver when it's installed.
 > Locktime Software, the makers of NetLimiter. It can import NetLimiter 5 rules
 > but uses none of its code.
 
-**Status: early (0.1).** It runs every day on its author's PC; see
-[Testing status](#testing-status) for exactly what has and hasn't been verified.
+**Status: 0.3, early.** It runs every day on its author's PC; see
+[Testing status](#testing-status) for exactly what has and hasn't been verified,
+and [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
 ## Features
 
@@ -30,21 +31,35 @@ driver when it's installed.
 | **Find programs**: every program that uses the network, by name, without knowing its path | usage history + open sockets + Windows Firewall rules (`src/catalog.rs`) |
 | Import NetLimiter 5 rules | read-only importer with a preview (`src/nlimport.rs`) |
 | Import Windows Firewall block rules and simplewall's blocked programs | read-only importers with the same preview (`src/fwimport.rs`, `src/swimport.rs`) |
-| **New-program alerts**: notified when a program uses the network for the first time; strict mode blocks it until you allow it | `src/watch.rs` |
+| **New-program alerts**: notified when a program uses the network for the first time; strict mode blocks it until you allow it. An update (a known program in a new version folder) is recognised, not reported as new, and keeps its rule | `src/watch.rs` |
 | **Schedules** (a block or limit only at certain times) and **data quotas** (per day or month, then block or slow down) | `src/timed.rs` |
-| Tray icon with live speed and notifications | `netleash-tray.exe` (`src/bin/netleash-tray.rs`), started at each user's logon |
+| Tray icon with live speed, notifications and settings (start at startup, sign-in, pop-ups, restart) | `netleash-tray.exe` (`src/bin/netleash-tray.rs`), started at each user's logon |
+| A window of its own; the icon starts NetLeash again if it was ended | the shortcuts run `netleash-tray.exe --open` (an Edge app window) |
 | Wildcard paths, e.g. for Store apps whose folder changes with each update | `src/pathglob.rs` |
 | Daily usage history (120 days) | `src/state.rs` |
 | Starts at boot, restarts itself if it stops | scheduled task as SYSTEM (`installer/install.ps1`) |
 
 ## Install
 
-1. Download `NetLeash-<version>.zip` from the
-   [Releases](https://github.com/r-russell-o0o/netleash/releases) page and unzip it.
+NetLeash is free and open source. There are two ways to get it:
+- **The ready-made installer** from **[netleash.app](https://netleash.app)**.
+  Buying it supports the project and includes every future version.
+- **Build it yourself** from this repository (see
+  [Building from source](#building-from-source)): `.\package.ps1` makes the
+  same installer package.
+
+Then:
+
+1. Unzip `NetLeash-<version>.zip`.
 2. Double-click **`Install NetLeash.exe`** and approve the Administrator prompt.
 3. Answer the WinDivert question. See the next section first if you want bandwidth limits.
-4. Open NetLeash from the **NetLeash** icon on the desktop or in the Start menu,
-   or go to <http://127.0.0.1:5199/> in any browser.
+4. Open NetLeash from the **NetLeash** icon on the desktop or in the Start menu.
+   It opens in a window of its own. If NetLeash isn't running (because someone
+   ended it), the icon offers to start it again. You can also go to
+   <http://127.0.0.1:5199/> in any browser.
+
+The [Releases](https://github.com/r-russell-o0o/netleash/releases) page lists
+what changed in each version.
 
 The installer:
 - copies `netleash.exe` to `C:\Program Files\NetLeash`
@@ -125,7 +140,12 @@ contains no WinDivert files, so there's nothing in it for Defender to flag.
   network for the first time, with **Allow** and **Block**. Choose *Notify me*,
   *Block them until I allow them* (strict mode) or *Don't watch*. The tray icon
   notifies you too. On the first start, programs already in use are learned
-  quietly for 10 minutes. **Limitation:** a program is noticed on its first
+  quietly for 10 minutes. Many programs install each version in a folder of its
+  own (`…\Claude_6.6395.0.0_x64…\claude.exe`); such an **update** is matched to
+  the program by its path with version numbers and hashes left out, listed
+  quietly under *updates recognised*, and a rule for the old version moves to
+  the new one. Programs in the Windows folder never count as new. The panel
+  shows five programs until you expand it, and folds away. **Limitation:** a program is noticed on its first
   network activity, so in strict mode its very first packets may already have
   gone out. Asking *before* the first connection needs a kernel driver of our own.
 - **Import from NetLimiter…** reads NetLimiter 5's settings, only reads them,
@@ -159,6 +179,14 @@ contains no WinDivert files, so there's nothing in it for Defender to flag.
   conditions, built-in rules, services and Store apps are listed with the
   reason. Only plain-XML profiles can be read (simplewall can also save them
   compressed or encrypted).
+- **Tray icon**: the speeds as its tooltip, a pop-up when a new program uses
+  the network, and a right-click menu: *Start NetLeash at startup* (on by
+  default; NetLeash changes its own task, no prompt), *Show this icon at
+  sign-in* and *New-program pop-ups* (per user), and *Restart NetLeash* (asks
+  for Administrator rights).
+- **Blocking a browser** outgoing asks first and says what it does: the
+  browser can't reach websites, while NetLeash's own window keeps working
+  (traffic to the PC itself, 127.0.0.1, is never blocked).
 
 Files: rules in `C:\ProgramData\NetLeash\rules.json`, usage history in `usage.json`,
 and a log in `netleash.log` (1 MB, plus one older file).
@@ -201,15 +229,22 @@ through user mode (`src/shaper.rs`):
 
 1. **Attribution.** Each packet's local port is looked up in a port → process
    table. WinDivert's FLOW layer fills that table as each connection opens. A
-   miss re-reads the OS connection tables, at most four times a second.
+   miss re-reads the OS connection tables, at most every 20 ms.
 2. **A token bucket per program and direction.** The burst is 100 ms of the
-   rate, and the queue holds at most 250 ms. Packets within budget go at once,
-   over-budget packets wait, and anything past the queue is dropped. That makes
-   TCP slow down, the same way a congested link does.
-3. A pacing thread releases queued packets every 2 ms.
+   rate. Packets within budget go at once; over-budget packets wait in a queue
+   per connection, and the queues take turns.
+3. **Delay before loss.** The queues hold up to 1 s of traffic. Only when they
+   are full is a packet dropped, from the connection holding the most: it has
+   enough in flight to recover quickly, while a connection with one or two
+   packets in flight would stall for a retransmission timeout.
+4. **Acknowledgements are never held back**, so a download limit doesn't slow
+   the same program's uploads.
+5. A pacing thread at high priority releases queued packets every few ms. If
+   it wakes late (a busy PC), the time it missed is made up, not lost.
 
-Download limits work because delayed and dropped inbound packets make the
-sender's TCP back off.
+Download limits work because delayed inbound data slows the sender's TCP, the
+same way a congested link does. Every 10 seconds `netleash.log` shows each
+active limit's real rate, what was dropped and the pacing thread's longest pause.
 
 **Limitations:**
 - Every packet takes a user-mode round trip while any limit is active. That's
@@ -227,11 +262,22 @@ Demo mode (`netleash --demo`) exercises the UI without Administrator rights.
 Verified on a real, elevated installation (Windows 11):
 - per-program traffic monitoring, with programs matched to their real paths
 - the WinDivert driver loading (`netleash --check-windivert`)
-- upload and download limits on a browser, through WinDivert
-- the installer, the startup task, the desktop shortcut and the NetLimiter import
+- **download limits** on a browser under speedtest.net (dozens of connections):
+  a 200 KB/s limit held at 200 to 201 KB/s with nothing dropped
+- **blocking** a browser and unblocking it, with NetLeash's page still reachable
+  while the browser is blocked (on a fresh Windows 11 VM)
+- the installer, upgrades over a running copy, starting at boot after a
+  restart (limits kept), uninstalling (full speed afterwards), the desktop
+  shortcut opening NetLeash in its own window, and the NetLimiter import
+- recognising updates, checked against a real alert list (77 alerts, 66 of
+  them updates or Windows' own programs)
+
+In a VMware VM, limits measured well below their setting because the whole
+guest paused for seconds under load; test limits on real hardware.
 
 Not yet verified on a real installation:
-- **Blocking:** block a browser, check that pages stop loading, then unblock it.
+- **Tray menu:** turning *Start NetLeash at startup* off and on, and *Restart
+  NetLeash*. Also starting a NetLeash that was ended from the icon.
 - **Connections panel:** whether local and remote addresses are shown the right
   way round. `etw::parse` assumes `daddr` is the remote end for both send and
   receive; compare with `netstat -ano`.
@@ -240,7 +286,6 @@ Not yet verified on a real installation:
   `HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\QoS` has `"Do not use NLA"="1"`.
 - **Clean-up after uninstalling:** `sc.exe query WinDivert` should report that the
   service isn't running or doesn't exist. Use `sc.exe` in PowerShell; plain `sc` is `Set-Content` there.
-- **Starting at boot after a restart.**
 - **simplewall import** against a profile saved by simplewall itself. The
   parser follows simplewall's source (3.x, profile version 3 to 6) and is tested
   with sample data; the Windows Firewall import has been previewed against a
@@ -313,7 +358,12 @@ src/main.rs       startup, arguments, 1 s clock, shutdown
 src/state.rs      counters, rules, usage history (no OS calls)
 src/etw.rs        Kernel-Network ETW session and event parser
 src/wfp.rs        WFP dynamic-session block filters
-src/shaper.rs     WinDivert token-bucket limiter
+src/shaper.rs     WinDivert limiter: per-connection queues, token bucket
+src/watch.rs      new-program alerts, recognising updates
+src/timed.rs      schedules and data quotas
+src/autostart.rs  "Start NetLeash at startup" (its own scheduled task)
+src/lan.rs        what counts as the local network
+src/kdriver.rs    the experimental driver's control interface
 src/windivert.rs  runtime-loaded WinDivert bindings, packet header parser
 src/qos.rs        NetQosPolicy upload limits (fallback)
 src/enforce.rs    rules -> WFP + limiter (or QoS)
@@ -326,9 +376,11 @@ src/conns.rs      connection tables, closing connections
 src/sys.rs        elevation, time, process paths, Ctrl+C
 src/web.rs        HTTP API and the embedded UI
 src/demo.rs       synthetic traffic for --demo
+src/bin/netleash-tray.rs   the tray icon, and opening the NetLeash window
+src/bin/netleash-setup.rs  "Install NetLeash.exe"
 ui/index.html     the UI
-installer/        install.ps1, uninstall.ps1, README.txt (the package's "Install NetLeash.exe"
-                  is src/bin/netleash-setup.rs)
+installer/        install.ps1, uninstall.ps1, README.txt
+driver/           the experimental download-limit driver
 ```
 
 ## Roadmap
@@ -338,7 +390,7 @@ installer/        install.ps1, uninstall.ps1, README.txt (the package's "Install
 - An "ask" mode that prompts when an unknown program first connects
 - Global limits, per-connection limits and schedules
 - Batched packet I/O in the limiter, if throughput needs it
-- A tray icon
+- An in-app notice when a new version is out
 
 ## Licence
 
