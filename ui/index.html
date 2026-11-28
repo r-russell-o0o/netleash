@@ -89,6 +89,9 @@
   .np-row { display: flex; gap: 8px; align-items: center; padding: 8px 0 4px; border-top: 1px solid var(--line); margin-top: 8px; }
   .np-name { flex: 1; min-width: 0; }
   .np-name small { display: block; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.link { background: none; border: 0; padding: 6px 0 0; color: var(--accent, #3b82f6); cursor: pointer; font: inherit; font-size: 13px; }
+.np-updates { margin-top: 6px; font-size: 13px; color: var(--muted); }
+.np-updates .np-upd { padding: 3px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tag.bad { color: var(--bad); border-color: var(--bad); }
   .timed { display: grid; gap: 6px; margin: 4px 0 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
   .timed > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
@@ -153,8 +156,14 @@
         <span class="muted" id="np-count"></span>
         <span style="flex:1"></span>
         <button class="act hidden" id="np-allow-all">Allow all</button>
+        <button class="act hidden" id="np-fold" title="Show or hide the list"></button>
       </div>
       <div id="np-list"></div>
+      <button class="link hidden" id="np-more"></button>
+      <div class="np-updates hidden" id="np-updates">
+        <button class="link" id="np-upd-toggle"></button>
+        <div id="np-upd-list" class="hidden"></div>
+      </div>
     </div>
     <div class="toolbar">
       <input type="search" id="filter" placeholder="Filter by name or path">
@@ -340,6 +349,18 @@ function fwSelect() {
   return el("select", { class: "block", title: "Firewall" },
     ...Object.entries(FW_LABEL).map(([v, t]) => el("option", { value: v }, t)));
 }
+// Blocking a browser's outgoing traffic is rarely meant: say what it does.
+const BROWSERS = new Set(["msedge.exe", "chrome.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe",
+  "iexplore.exe", "arc.exe", "librewolf.exe", "waterfox.exe", "zen.exe"]);
+function confirmBlock(app, v) {
+  const browser = BROWSERS.has((app.name || "").toLowerCase()) && /out|all/.test(v);
+  if (!browser) return confirm(`${FW_LABEL[v]} for ${app.name}?`);
+  return confirm(`${app.name} is a web browser. "${FW_LABEL[v]}" cuts it off from `
+    + (v.startsWith("net_") ? "all websites." : "all websites and your local network.")
+    + "\n\nNetLeash's own window keeps working, so you can undo this here at any time. "
+    + "But if this is the browser you use, nothing else will load in it until you set it back to Allow."
+    + `\n\n${FW_LABEL[v]} for ${app.name} anyway?`);
+}
 function fwValue(rule) {
   const i = !!(rule && rule.block_in), o = !!(rule && rule.block_out);
   const v = i && o ? "all" : o ? "out" : i ? "in" : "allow";
@@ -360,7 +381,7 @@ function makeRow(app) {
   r.block.addEventListener("click", (e) => e.stopPropagation());
   r.block.addEventListener("change", () => {
     const v = r.block.value;
-    if (v !== "allow" && !confirm(`${FW_LABEL[v]} for ${r.app.name}?`)) { r.block.value = fwValue(r.app.rule); return; }
+    if (v !== "allow" && !confirmBlock(r.app, v)) { r.block.value = fwValue(r.app.rule); return; }
     // On failure, show the setting that is really in force again.
     saveRule(r.app, fwPatch(v)).then((ok) => { if (!ok) r.block.value = fwValue(r.app.rule); });
   });
@@ -577,6 +598,28 @@ async function decideAlert(action, key) {
   loadAlerts(); refresh();
 }
 
+const NP_ROWS = 5;
+let npExpanded = false;
+$("np-fold").addEventListener("click", () => { remember("npFolded", !recall("npFolded", false)); loadAlerts(); });
+$("np-more").addEventListener("click", () => { npExpanded = !npExpanded; loadAlerts(); });
+
+// Known programs that showed up in a new version folder: listed quietly, not as new.
+function showUpdates(updates) {
+  const n = updates.length;
+  $("np-updates").classList.toggle("hidden", n === 0);
+  const open = !$("np-upd-list").classList.contains("hidden");
+  $("np-upd-toggle").textContent = `${n} update${n === 1 ? "" : "s"} recognised (not new programs) · ${open ? "hide" : "show"}`;
+  if (!open) return;
+  $("np-upd-list").replaceChildren(
+    ...updates.map((u) => el("div", { class: "np-upd", title: `${u.old_path}\n→ ${u.path}` },
+      `${u.name} · ${ago(u.at)} · now at ${u.path}`)),
+    el("button", { class: "link", onclick: async () => {
+      try { await api("/api/updates/clear", {}); } catch (e) { alert(e.message); }
+      loadAlerts();
+    } }, "Clear this list"));
+}
+$("np-upd-toggle").addEventListener("click", () => { $("np-upd-list").classList.toggle("hidden"); loadAlerts(); });
+
 async function loadAlerts() {
   let data;
   try { data = await api("/api/alerts"); } catch { return; }
@@ -585,7 +628,17 @@ async function loadAlerts() {
   $("np-count").textContent = n ? `${n} waiting for your decision` : "· none waiting";
   $("np-allow-all").classList.toggle("hidden", n < 2);
   $("alerts").classList.toggle("has", n > 0);
-  $("np-list").replaceChildren(...data.alerts.map((a) => el("div", { class: "np-row" },
+  // The list folds away, and shows at most a few rows until asked, so it
+  // never pushes the program list off the screen.
+  const folded = recall("npFolded", false);
+  $("np-fold").classList.toggle("hidden", n === 0);
+  $("np-fold").textContent = folded ? "Show" : "Hide";
+  $("np-list").classList.toggle("hidden", folded);
+  const shown = folded ? [] : npExpanded ? data.alerts : data.alerts.slice(0, NP_ROWS);
+  $("np-more").classList.toggle("hidden", folded || n <= NP_ROWS);
+  $("np-more").textContent = npExpanded ? "Show fewer" : `Show all ${n}`;
+  showUpdates(data.updates || []);
+  $("np-list").replaceChildren(...shown.map((a) => el("div", { class: "np-row" },
     el("div", { class: "np-name" }, el("b", {}, a.name),
       a.auto_blocked ? el("span", { class: "tag bad" }, "blocked until you allow it") : "",
       el("small", { title: a.path }, `${a.path}  ·  first seen ${ago(a.first_seen)}`)),

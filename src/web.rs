@@ -140,9 +140,19 @@ fn handle(req: &mut Request, state: &State, enforcer: &Enforcer, watch: &Watch) 
         (Method::Get, "/api/alerts") => {
             let (alerts, seq) = watch.alerts();
             json(
-                serde_json::json!({ "mode": watch.mode(), "seq": seq, "alerts": alerts })
-                    .to_string(),
+                serde_json::json!({
+                    "mode": watch.mode(), "seq": seq, "alerts": alerts, "updates": watch.updates(),
+                })
+                .to_string(),
             )
+        }
+        (Method::Post, "/api/updates/clear") => {
+            if let Err(resp) = read_json_body::<serde_json::Value>(req) {
+                return resp;
+            }
+            watch.clear_updates();
+            watch.flush();
+            json(r#"{"ok":true}"#.into())
         }
         // Compact status for the tray helper: speeds plus alerts newer than `since`.
         (Method::Get, "/api/tray") => {
@@ -156,9 +166,31 @@ fn handle(req: &mut Request, state: &State, enforcer: &Enforcer, watch: &Watch) 
                 serde_json::json!({
                     "down_rate": snap.down_rate, "up_rate": snap.up_rate, "seq": seq,
                     "open_alerts": alerts.len(), "new": new, "mode": watch.mode(),
+                    "autostart": crate::autostart::get(),
                 })
                 .to_string(),
             )
+        }
+        // The tray's "Start NetLeash at startup" (see autostart.rs).
+        (Method::Post, "/api/autostart") => {
+            #[derive(serde::Deserialize)]
+            struct Body {
+                on: bool,
+            }
+            let b: Body = match read_json_body(req) {
+                Ok(b) => b,
+                Err(resp) => return resp,
+            };
+            match crate::autostart::set(b.on) {
+                Ok(()) => {
+                    state.log(format!(
+                        "start at startup turned {}",
+                        if b.on { "on" } else { "off" }
+                    ));
+                    json(r#"{"ok":true}"#.into())
+                }
+                Err(e) => error(500, &e),
+            }
         }
         (Method::Post, "/api/alerts") => {
             #[derive(serde::Deserialize)]

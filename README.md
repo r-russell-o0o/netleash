@@ -273,8 +273,8 @@ WFP session, and closing the device handle lifts every limit.
 
 ## Building from source
 
-Requires Rust (<https://rustup.rs>). `rust-toolchain.toml` pins the GNU toolchain,
-which links with its own bundled MinGW, so you don't need Visual Studio Build Tools.
+Requires Rust (<https://rustup.rs>) with its standard MSVC toolchain, which
+needs Visual Studio Build Tools 2022 ("Desktop development with C++").
 
 ```powershell
 cargo test

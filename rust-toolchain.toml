@@ -1,7 +1,5 @@
-# Pinned to Rust's GNU toolchain, which links with its own bundled MinGW,
-# so NetLeash builds without installing Visual Studio Build Tools.
-# With the MSVC Build Tools installed, deleting this file works as well.
+# Rust's standard Windows toolchain (MSVC). Building needs Visual Studio
+# Build Tools 2022 with the "Desktop development with C++" workload.
 [toolchain]
-channel = "stable-x86_64-pc-windows-gnu"
+channel = "stable"
 components = ["clippy", "rustfmt"]
-

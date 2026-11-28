@@ -37,8 +37,9 @@ Get-NetQosPolicy -PolicyStore ActiveStore -ErrorAction SilentlyContinue |
 sc.exe stop WinDivert 2>$null | Out-Null   # fails harmlessly if another program still uses it
 
 $wd = Join-Path $InstallDir 'windivert'
-Remove-Item (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\NetLeash.url') -ErrorAction SilentlyContinue
-Remove-Item (Join-Path $env:PUBLIC 'Desktop\NetLeash.url') -ErrorAction SilentlyContinue
+foreach ($dir in (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'), (Join-Path $env:PUBLIC 'Desktop')) {
+    Remove-Item (Join-Path $dir 'NetLeash.lnk'), (Join-Path $dir 'NetLeash.url') -ErrorAction SilentlyContinue
+}
 Remove-Item 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\NetLeash' -Recurse -ErrorAction SilentlyContinue
 
 Write-Host "Removing $InstallDir"

@@ -2,6 +2,7 @@
 //! upload/download limiter for Windows. Monitoring and blocking use only
 //! mechanisms Windows ships with; limits use the WinDivert driver if present.
 
+mod autostart;
 mod catalog;
 mod conns;
 mod demo;
@@ -241,6 +242,11 @@ fn main() {
                 }
             }
         });
+    }
+
+    // Read whether the startup task is on, for the tray's menu.
+    if !args.demo {
+        std::thread::spawn(autostart::refresh);
     }
 
     // Warm the program catalog's version-info cache in the background, so the

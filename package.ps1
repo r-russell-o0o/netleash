@@ -21,8 +21,8 @@ $out = Join-Path $dist $name
 Remove-Item $out, "$out.zip" -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $out | Out-Null
 
-# Windows resources, added after the build: the GNU toolchain has no resource
-# compiler, but the Win32 UpdateResource API can write them into a finished exe.
+# Windows resources, added after the build with the Win32 UpdateResource API,
+# so building needs no resource compiler or build script.
 Add-Type -TypeDefinition @'
 using System;
 using System.IO;

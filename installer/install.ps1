@@ -181,25 +181,43 @@ not change Defender settings for you.
     $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) `
         -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable `
         -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    # An update keeps the tray's "Start NetLeash at startup" choice.
+    $old = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    $wasOff = $old -and -not ($old.Triggers | Where-Object Enabled)
     Register-ScheduledTask -TaskName $TaskName -Description 'NetLeash network monitor and firewall (UI: http://127.0.0.1:5199)' `
         -Action $action -Trigger $atBoot, $repeat -Principal $principal -Settings $settings -Force | Out-Null
+    if ($wasOff) {
+        $t = Get-ScheduledTask -TaskName $TaskName
+        foreach ($g in $t.Triggers) { $g.Enabled = $false }
+        Set-ScheduledTask -TaskName $TaskName -Trigger $t.Triggers | Out-Null
+        Write-Host 'Start at startup stays off, as set in the tray menu.'
+    }
     Start-ScheduledTask -TaskName $TaskName
 
     # --- tray icon for every user ----------------------------------------------------
     # Runs in each user's session at logon (not elevated); shows speeds and
     # new-program notifications. Started now too, as a normal user process:
     # explorer.exe launches it outside this elevated installer.
+    # --autostart: the tray quits at once for users who turned "Show this icon
+    # at sign-in" off in its menu.
     $trayExe = Join-Path $InstallDir 'netleash-tray.exe'
-    Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'NetLeashTray' -Value "`"$trayExe`" --port $Port"
+    Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'NetLeashTray' -Value "`"$trayExe`" --port $Port --autostart"
     Start-Process explorer.exe -ArgumentList "`"$trayExe`""
 
     # --- desktop + Start menu shortcuts, Installed apps ---------------------------------
-    # Links to the UI in the default browser, for every user of this PC. The
-    # icon is netleash.ico (the exe itself carries no icon resource).
+    # For every user of this PC. They run the tray helper with --open, which
+    # starts NetLeash if it was ended and shows it in a window of its own.
     $ico = Join-Path $InstallDir 'netleash.ico'
-    $link = "[InternetShortcut]`r`nURL=http://127.0.0.1:$Port/`r`nIconFile=$ico`r`nIconIndex=0`r`n"
+    $shell = New-Object -ComObject WScript.Shell
     foreach ($dir in (Join-Path $env:PUBLIC 'Desktop'), (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs')) {
-        Set-Content (Join-Path $dir 'NetLeash.url') $link
+        Remove-Item (Join-Path $dir 'NetLeash.url') -ErrorAction SilentlyContinue   # 0.2.0 and older
+        $lnk = $shell.CreateShortcut((Join-Path $dir 'NetLeash.lnk'))
+        $lnk.TargetPath = $trayExe
+        $lnk.Arguments = "--port $Port --open"
+        $lnk.WorkingDirectory = $InstallDir
+        $lnk.IconLocation = "$ico,0"
+        $lnk.Description = 'Open NetLeash'
+        $lnk.Save()
     }
     $uninstKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\NetLeash'
     New-Item -Force $uninstKey | Out-Null
