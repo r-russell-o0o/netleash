@@ -96,9 +96,10 @@ try {
         # user's decision, made in Windows Security.
         New-Item -ItemType Directory -Force $wd | Out-Null
         $howTo = @"
-Microsoft Defender flags WinDivert as "potentially unwanted" (malware uses it
-too) and deletes it unless YOU exclude this one folder. This installer will
-not change Defender settings for you.
+Microsoft Defender flags WinDivert as "potentially unwanted" (as it does with
+many tools that can work with network traffic) and deletes it unless YOU
+exclude this one folder. This installer will not change Defender settings
+for you.
 
     $wd
 

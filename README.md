@@ -80,8 +80,8 @@ because the program isn't code-signed.
 Monitoring, blocking, the rules and the NetLimiter import all work straight
 after installing. Bandwidth limits need the WinDivert driver, and
 **Microsoft Defender deletes WinDivert unless you exclude its folder
-yourself**. Defender classes it as "potentially unwanted" because malware
-uses it too.
+yourself**. Defender classes it as "potentially unwanted", as it does with
+many tools that can work with network traffic.
 
 **Do this once per PC, before or during the install:**
 
@@ -98,8 +98,8 @@ It worked when the installer prints `WinDivert installed`. In the UI, the
 notice disappears.
 
 **Why NetLeash doesn't do this for you:** no legitimate way exists. A program
-that adds its own antivirus exclusion is behaving like malware, and Defender
-treats it that way: an early installer that called `Add-MpPreference` was
+that adds its own antivirus exclusion looks exactly like antivirus tampering,
+and Defender treats it that way: an early installer that called `Add-MpPreference` was
 blocked as `Trojan:PowerShell/Killav.VDA!MTB` (antivirus tampering). The other
 "automatic" routes either hide the exclusion step from Defender or change the
 driver files so Defender stops recognising them. Both are evasion, and neither

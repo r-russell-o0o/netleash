@@ -10,9 +10,9 @@ INSTALL
 DOWNLOAD LIMITS NEED ONE MANUAL STEP: A DEFENDER EXCLUSION
   Monitoring, blocking and rules work without this. Upload/download limits
   need the open-source WinDivert driver, and Microsoft Defender deletes it
-  (as "potentially unwanted", because malware uses it too) unless YOU
-  exclude its folder. NetLeash will not change Defender settings for you:
-  a program that adds its own antivirus exclusion is behaving like malware.
+  (as "potentially unwanted", as it does with many tools that can work with
+  network traffic) unless YOU exclude its folder. NetLeash will not change
+  Defender settings for you: that is your decision, not a program's.
 
   When the installer asks about WinDivert:
     1. Press O to open Windows Security (or open it from the Start menu)
