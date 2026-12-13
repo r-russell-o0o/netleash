@@ -17,6 +17,10 @@
 //!
 //! `--autostart` is how Windows starts it at sign-in; it then quits at once
 //! if this user turned "Show tray icon at sign-in" off.
+//!
+//! "Quit NetLeash" stops everything: the service (and its 5-minute restart,
+//! until NetLeash is started again), what can outlive it, the window, and
+//! this icon. For when the network misbehaves and NetLeash should be ruled out.
 
 #![windows_subsystem = "windows"]
 
@@ -45,6 +49,7 @@ const CMD_AUTOSTART: usize = 3;
 const CMD_TRAY_AT_SIGNIN: usize = 4;
 const CMD_POPUPS: usize = 5;
 const CMD_RESTART: usize = 6;
+const CMD_QUIT: usize = 7;
 
 /// This user's tray settings (no admin needed): HKCU\Software\NetLeash.
 const SETTINGS_KEY: &str = r"Software\NetLeash";
@@ -219,6 +224,74 @@ fn run_elevated(file: &str, params: &str) -> bool {
 fn message(text: &str) {
     let (t, c) = (wide(text), wide("NetLeash"));
     unsafe { MessageBoxW(std::ptr::null_mut(), t.as_ptr(), c.as_ptr(), MB_OK | MB_ICONWARNING) };
+}
+
+/// OK/Cancel question; true for OK.
+fn confirm(text: &str) -> bool {
+    let (t, c) = (wide(text), wide("NetLeash"));
+    let flags = MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND;
+    unsafe { MessageBoxW(std::ptr::null_mut(), t.as_ptr(), c.as_ptr(), flags) == IDOK }
+}
+
+/// Base64 of a script as UTF-16LE, for `powershell -EncodedCommand`: no
+/// quoting to get wrong on the way through ShellExecute and cmd.
+fn encode_command(script: &str) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ABC[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// Stop NetLeash completely, as Administrator: pause the task's 5-minute
+/// restart (NetLeash turns it back on when it next starts), end the task,
+/// then remove what can outlive the process: QoS upload limits, the trace
+/// session and the WinDivert driver. Its WFP filters go with the process.
+/// The same clean-up as uninstall.ps1, minus the uninstalling.
+const QUIT_SCRIPT: &str = r"$ErrorActionPreference = 'SilentlyContinue'
+$t = Get-ScheduledTask -TaskName 'NetLeash'
+if ($t) {
+    foreach ($g in $t.Triggers) {
+        if ($g.CimClass.CimClassName -eq 'MSFT_TaskTimeTrigger') { $g.Enabled = $false }
+    }
+    Set-ScheduledTask -TaskName 'NetLeash' -Trigger $t.Triggers | Out-Null
+    Stop-ScheduledTask -TaskName 'NetLeash'
+}
+Get-Process netleash | Stop-Process -Force
+Start-Sleep -Milliseconds 500
+logman stop NetLeash-KernelNetwork -ets 2>$null | Out-Null
+Get-NetQosPolicy -PolicyStore ActiveStore |
+    Where-Object { $_.Name -like 'NetLeash-*' } |
+    ForEach-Object { Remove-NetQosPolicy -Name $_.Name -PolicyStore ActiveStore -Confirm:$false }
+sc.exe stop WinDivert 2>$null | Out-Null
+";
+
+/// Stop NetLeash; true once it no longer answers.
+fn quit_service(port: u16) -> bool {
+    let params = format!(
+        "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {}",
+        encode_command(QUIT_SCRIPT)
+    );
+    if !run_elevated("powershell.exe", &params) {
+        return false;
+    }
+    (0..20).any(|_| {
+        if fetch(port, 0).is_none() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        false
+    })
 }
 
 /// (Re)start the NetLeash background task and wait until it answers.
@@ -462,6 +535,7 @@ fn show_menu(t: &Tray) {
         (MF_STRING | check(setting(POPUPS)), CMD_POPUPS, "New-program pop-ups"),
         (MF_SEPARATOR, 0, ""),
         (MF_STRING, CMD_RESTART, "Restart NetLeash"),
+        (MF_STRING, CMD_QUIT, "Quit NetLeash"),
         (MF_SEPARATOR, 0, ""),
         (MF_STRING, CMD_EXIT, "Exit tray icon"),
     ];
@@ -529,6 +603,34 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                         message("NetLeash was not restarted. Restarting needs Administrator rights.");
                     }
                 })),
+                CMD_QUIT => {
+                    // HWND isn't Send; the thread only posts to it.
+                    let win = hwnd as isize;
+                    later(Box::new(move || {
+                        if !confirm(
+                            "Quit NetLeash?\n\n\
+                             This stops NetLeash completely: its blocks, firewall rules and \
+                             bandwidth limits are switched off, and its window and this icon close.\n\n\
+                             It stays off until you open NetLeash again or restart Windows.\n\n\
+                             Windows will ask for Administrator rights.",
+                        ) {
+                            return;
+                        }
+                        if !quit_service(port) {
+                            message(
+                                "NetLeash is still running. Quitting it needs Administrator \
+                                 rights: choose Yes when Windows asks.",
+                            );
+                            return;
+                        }
+                        unsafe {
+                            if let Some(w) = find_window() {
+                                PostMessageW(w, WM_CLOSE, 0, 0);
+                            }
+                            PostMessageW(win as HWND, WM_COMMAND, CMD_EXIT, 0);
+                        }
+                    }));
+                }
                 CMD_EXIT => unsafe {
                     DestroyWindow(hwnd);
                 },
@@ -652,6 +754,14 @@ mod tests {
         let mut buf = [0u16; 5];
         fill(&mut buf, "abcdefgh");
         assert_eq!(&buf, &[97, 98, 99, 100, 0]);
+    }
+
+    #[test]
+    fn encodes_powershell_commands() {
+        // Values from PowerShell: [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(...))
+        assert_eq!(encode_command("dir"), "ZABpAHIA");
+        assert_eq!(encode_command("ab"), "YQBiAA==");
+        assert_eq!(encode_command("abcd"), "YQBiAGMAZAA=");
     }
 
     #[test]

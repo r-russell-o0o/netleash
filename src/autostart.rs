@@ -38,6 +38,25 @@ pub fn refresh() {
     STATE.store(v, Ordering::Relaxed);
 }
 
+/// The tray's "Quit NetLeash" turns the 5-minute trigger off, so NetLeash
+/// stays stopped. When it starts again (boot, or the tray icon), turn that
+/// trigger back on, unless startup is off altogether (the boot trigger too).
+/// True if it was turned back on.
+pub fn resume() -> bool {
+    let script = format!(
+        "$ErrorActionPreference = 'Stop'\n\
+         $t = Get-ScheduledTask -TaskName '{TASK}'\n\
+         $boot = $t.Triggers | Where-Object {{ $_.CimClass.CimClassName -eq 'MSFT_TaskBootTrigger' }}\n\
+         $timer = $t.Triggers | Where-Object {{ $_.CimClass.CimClassName -eq 'MSFT_TaskTimeTrigger' }}\n\
+         if ($boot.Enabled -and $timer -and -not $timer.Enabled) {{\n\
+           $timer.Enabled = $true\n\
+           Set-ScheduledTask -TaskName '{TASK}' -Trigger $t.Triggers | Out-Null\n\
+           'resumed'\n\
+         }}\n"
+    );
+    run(&script).is_ok_and(|out| out.contains("resumed"))
+}
+
 /// "True"/"False" per trigger: on if any trigger is enabled.
 fn parse(out: &str) -> u8 {
     let lines: Vec<&str> = out.lines().map(str::trim).filter(|l| !l.is_empty()).collect();

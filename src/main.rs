@@ -244,9 +244,16 @@ fn main() {
         });
     }
 
-    // Read whether the startup task is on, for the tray's menu.
+    // Undo a "Quit NetLeash" (its 5-minute restart was paused), then read
+    // whether the startup task is on, for the tray's menu.
     if !args.demo {
-        std::thread::spawn(autostart::refresh);
+        let st = state.clone();
+        std::thread::spawn(move || {
+            if autostart::resume() {
+                st.log("started again after Quit NetLeash: automatic restart is back on");
+            }
+            autostart::refresh();
+        });
     }
 
     // Warm the program catalog's version-info cache in the background, so the

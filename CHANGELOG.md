@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.1 (2026-12-13)
+
+Updating keeps your rules and settings: run **Install NetLeash.exe** from
+the new download.
+
+**Quit NetLeash.** The tray icon's menu has a new **Quit NetLeash** item that
+stops NetLeash completely, for when the network or a VPN misbehaves and you
+want to rule NetLeash out. It switches off every block, rule and limit,
+closes NetLeash's window and the tray icon, and keeps NetLeash from starting
+itself again. Opening NetLeash (or restarting Windows) brings it back.
+Windows asks for Administrator rights, as it does for Restart.
+
 ## 0.3.0 (2026-11-28)
 
 Updating keeps your rules and settings: run **Install NetLeash.exe** from

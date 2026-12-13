@@ -33,7 +33,7 @@ and [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 | Import Windows Firewall block rules and simplewall's blocked programs | read-only importers with the same preview (`src/fwimport.rs`, `src/swimport.rs`) |
 | **New-program alerts**: notified when a program uses the network for the first time; strict mode blocks it until you allow it. An update (a known program in a new version folder) is recognised, not reported as new, and keeps its rule | `src/watch.rs` |
 | **Schedules** (a block or limit only at certain times) and **data quotas** (per day or month, then block or slow down) | `src/timed.rs` |
-| Tray icon with live speed, notifications and settings (start at startup, sign-in, pop-ups, restart) | `netleash-tray.exe` (`src/bin/netleash-tray.rs`), started at each user's logon |
+| Tray icon with live speed, notifications and settings (start at startup, sign-in, pop-ups, restart, quit) | `netleash-tray.exe` (`src/bin/netleash-tray.rs`), started at each user's logon |
 | A window of its own; the icon starts NetLeash again if it was ended | the shortcuts run `netleash-tray.exe --open` (an Edge app window) |
 | Wildcard paths, e.g. for Store apps whose folder changes with each update | `src/pathglob.rs` |
 | Daily usage history (120 days) | `src/state.rs` |
@@ -182,8 +182,10 @@ contains no WinDivert files, so there's nothing in it for Defender to flag.
 - **Tray icon**: the speeds as its tooltip, a pop-up when a new program uses
   the network, and a right-click menu: *Start NetLeash at startup* (on by
   default; NetLeash changes its own task, no prompt), *Show this icon at
-  sign-in* and *New-program pop-ups* (per user), and *Restart NetLeash* (asks
-  for Administrator rights).
+  sign-in* and *New-program pop-ups* (per user), *Restart NetLeash*, and
+  *Quit NetLeash*, which stops it completely (blocks, rules, limits, its
+  window and the icon) until you open it again or restart Windows, for ruling
+  it out when the network or a VPN misbehaves. Both ask for Administrator rights.
 - **Blocking a browser** outgoing asks first and says what it does: the
   browser can't reach websites, while NetLeash's own window keeps working
   (traffic to the PC itself, 127.0.0.1, is never blocked).
